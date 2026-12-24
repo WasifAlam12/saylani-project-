@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode, FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -42,8 +42,12 @@ const CATEGORIES = [
   "Other",
 ];
 
+const INPUT_CLASS =
+  "w-full rounded-xl border border-[#DCE4DF] bg-white px-3.5 py-2.5 text-sm text-[#17221D] outline-none transition focus:border-[#075C43]";
+
 export default function ListingsPage() {
   const router = useRouter();
+  const supabase = useMemo(() => createClient(), []);
 
   const [tab, setTab] = useState<Tab>("all");
   const [listings, setListings] = useState<Listing[]>([]);
@@ -60,11 +64,12 @@ export default function ListingsPage() {
   const [price, setPrice] = useState("");
   const [category, setCategory] = useState("");
   const [condition, setCondition] = useState("good");
-  const [listingType, setListingType] = useState("sale");
+  const [listingType, setListingType] = useState<"sale" | "donation">("sale");
   const [city, setCity] = useState("");
   const [area, setArea] = useState("");
   const [images, setImages] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
+  const [fileInputKey, setFileInputKey] = useState(0);
 
   const [editingId, setEditingId] = useState("");
   const [editTitle, setEditTitle] = useState("");
@@ -76,8 +81,6 @@ export default function ListingsPage() {
     setError("");
 
     try {
-      const supabase = createClient();
-
       const {
         data: { user },
         error: authError,
@@ -118,7 +121,7 @@ export default function ListingsPage() {
     } finally {
       setLoading(false);
     }
-  }, [tab, router]);
+  }, [supabase, tab, router]);
 
   useEffect(() => {
     void loadListings();
@@ -171,7 +174,6 @@ export default function ListingsPage() {
     setError("");
     setSuccess("");
 
-    const supabase = createClient();
     const uploadedPaths: string[] = [];
 
     try {
@@ -195,9 +197,8 @@ export default function ListingsPage() {
         return;
       }
 
+      const numericPrice = Number(price);
       if (listingType === "sale") {
-        const numericPrice = Number(price);
-
         if (!price || !Number.isFinite(numericPrice) || numericPrice <= 0) {
           setError("Enter a valid sale price.");
           return;
@@ -209,7 +210,6 @@ export default function ListingsPage() {
       for (const file of images) {
         const extension =
           file.name.split(".").pop()?.toLowerCase() || "jpg";
-
         const filePath = `${user.id}/${crypto.randomUUID()}.${extension}`;
 
         const { error: uploadError } = await supabase.storage
@@ -231,21 +231,19 @@ export default function ListingsPage() {
         uploadedUrls.push(data.publicUrl);
       }
 
-      const { error: insertError } = await supabase
-        .from("listings")
-        .insert({
-          user_id: user.id,
-          title: title.trim(),
-          description: description.trim(),
-          price: listingType === "donation" ? 0 : Number(price),
-          category,
-          condition,
-          listing_type: listingType,
-          city: city.trim(),
-          area: area.trim() || null,
-          image_urls: uploadedUrls,
-          status: "pending",
-        });
+      const { error: insertError } = await supabase.from("listings").insert({
+        user_id: user.id,
+        title: title.trim(),
+        description: description.trim(),
+        price: listingType === "donation" ? 0 : numericPrice,
+        category,
+        condition,
+        listing_type: listingType,
+        city: city.trim(),
+        area: area.trim() || null,
+        image_urls: uploadedUrls,
+        status: "pending",
+      });
 
       if (insertError) throw insertError;
 
@@ -258,6 +256,7 @@ export default function ListingsPage() {
       setCity("");
       setArea("");
       setImages([]);
+      setFileInputKey((prev) => prev + 1);
 
       setSuccess("Your listing has been submitted for admin approval.");
       setTab("mine");
@@ -292,8 +291,6 @@ export default function ListingsPage() {
     setSuccess("");
 
     try {
-      const supabase = createClient();
-
       const { error: deleteError } = await supabase
         .from("listings")
         .delete()
@@ -344,14 +341,14 @@ export default function ListingsPage() {
     setSuccess("");
 
     try {
-      const supabase = createClient();
+      const finalPrice = item.listing_type === "donation" ? 0 : numericPrice;
 
       const { error: updateError } = await supabase
         .from("listings")
         .update({
           title: editTitle.trim(),
           description: editDescription.trim(),
-          price: item.listing_type === "donation" ? 0 : numericPrice,
+          price: finalPrice,
           status: "pending",
         })
         .eq("id", id)
@@ -366,7 +363,7 @@ export default function ListingsPage() {
                 ...listing,
                 title: editTitle.trim(),
                 description: editDescription.trim(),
-                price: item.listing_type === "donation" ? 0 : numericPrice,
+                price: finalPrice,
                 status: "pending",
               }
             : listing
@@ -383,15 +380,18 @@ export default function ListingsPage() {
     }
   }
 
-  const filteredListings = listings.filter((item) => {
+  const filteredListings = useMemo(() => {
     const term = search.toLowerCase().trim();
+    if (!term) return listings;
 
-    return (
-      item.title.toLowerCase().includes(term) ||
-      (item.category ?? "").toLowerCase().includes(term) ||
-      (item.area ?? "").toLowerCase().includes(term)
+    return listings.filter(
+      (item) =>
+        item.title.toLowerCase().includes(term) ||
+        (item.category ?? "").toLowerCase().includes(term) ||
+        (item.area ?? "").toLowerCase().includes(term) ||
+        (item.city ?? "").toLowerCase().includes(term)
     );
-  });
+  }, [listings, search]);
 
   return (
     <main className="min-h-screen bg-[#F5F7F6] px-4 py-8 text-[#17221D] [color-scheme:light] sm:px-6 lg:px-8">
@@ -406,6 +406,7 @@ export default function ListingsPage() {
           </div>
 
           <button
+            type="button"
             onClick={() => switchTab("create")}
             className="rounded-xl bg-[#075C43] px-5 py-3 text-sm font-bold text-white hover:bg-[#064B37]"
           >
@@ -433,6 +434,7 @@ export default function ListingsPage() {
           ].map((item) => (
             <button
               key={item.id}
+              type="button"
               onClick={() => switchTab(item.id as Tab)}
               className={`border-b-2 px-5 py-3 text-sm font-bold transition ${
                 tab === item.id
@@ -460,8 +462,16 @@ export default function ListingsPage() {
 
                 <div className="grid grid-cols-2 gap-3">
                   {[
-                    { value: "sale", label: "Sell Item", description: "Set a fair price." },
-                    { value: "donation", label: "Donate Item", description: "Offer it for free." },
+                    {
+                      value: "sale" as const,
+                      label: "Sell Item",
+                      description: "Set a fair price.",
+                    },
+                    {
+                      value: "donation" as const,
+                      label: "Donate Item",
+                      description: "Offer it for free.",
+                    },
                   ].map((item) => (
                     <button
                       key={item.value}
@@ -490,7 +500,7 @@ export default function ListingsPage() {
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="e.g. Wooden Study Table"
-                    className="input"
+                    className={INPUT_CLASS}
                   />
                 </Field>
 
@@ -499,11 +509,13 @@ export default function ListingsPage() {
                     required
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="input"
+                    className={INPUT_CLASS}
                   >
                     <option value="">Select category</option>
                     {CATEGORIES.map((item) => (
-                      <option key={item} value={item}>{item}</option>
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
                     ))}
                   </select>
                 </Field>
@@ -512,7 +524,7 @@ export default function ListingsPage() {
                   <select
                     value={condition}
                     onChange={(e) => setCondition(e.target.value)}
-                    className="input"
+                    className={INPUT_CLASS}
                   >
                     {CONDITIONS.map((item) => (
                       <option key={item.value} value={item.value}>
@@ -531,7 +543,7 @@ export default function ListingsPage() {
                       value={price}
                       onChange={(e) => setPrice(e.target.value)}
                       placeholder="e.g. 5000"
-                      className="input"
+                      className={INPUT_CLASS}
                     />
                   </Field>
                 )}
@@ -542,7 +554,7 @@ export default function ListingsPage() {
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
                     placeholder="e.g. Karachi"
-                    className="input"
+                    className={INPUT_CLASS}
                   />
                 </Field>
 
@@ -551,7 +563,7 @@ export default function ListingsPage() {
                     value={area}
                     onChange={(e) => setArea(e.target.value)}
                     placeholder="e.g. Gulshan-e-Iqbal"
-                    className="input"
+                    className={INPUT_CLASS}
                   />
                 </Field>
               </div>
@@ -565,12 +577,13 @@ export default function ListingsPage() {
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Describe the item's condition, age and important details..."
-                  className="input resize-y"
+                  className={`${INPUT_CLASS} resize-y`}
                 />
               </Field>
 
               <Field label="Item Images (Maximum 5)">
                 <input
+                  key={fileInputKey}
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   multiple
@@ -659,6 +672,7 @@ export default function ListingsPage() {
               <div className="rounded-xl bg-white p-8 text-center">
                 <p className="text-sm text-[#718078]">Listings could not be loaded.</p>
                 <button
+                  type="button"
                   onClick={() => void loadListings()}
                   className="mt-3 font-bold text-emerald-700"
                 >
@@ -679,6 +693,7 @@ export default function ListingsPage() {
 
                 {tab === "mine" && (
                   <button
+                    type="button"
                     onClick={() => switchTab("create")}
                     className="mt-5 rounded-xl bg-[#075C43] px-5 py-3 text-sm font-bold text-white"
                   >
@@ -732,14 +747,14 @@ export default function ListingsPage() {
                             <input
                               value={editTitle}
                               onChange={(e) => setEditTitle(e.target.value)}
-                              className="input"
+                              className={INPUT_CLASS}
                               placeholder="Title"
                             />
 
                             <textarea
                               value={editDescription}
                               onChange={(e) => setEditDescription(e.target.value)}
-                              className="input"
+                              className={INPUT_CLASS}
                               rows={3}
                               placeholder="Description"
                             />
@@ -750,13 +765,14 @@ export default function ListingsPage() {
                                 min="1"
                                 value={editPrice}
                                 onChange={(e) => setEditPrice(e.target.value)}
-                                className="input"
+                                className={INPUT_CLASS}
                                 placeholder="Price"
                               />
                             )}
 
                             <div className="flex gap-2">
                               <button
+                                type="button"
                                 disabled={saving}
                                 onClick={() => void saveEdit(item.id)}
                                 className="flex-1 rounded-lg bg-[#075C43] py-2 text-xs font-bold text-white disabled:opacity-50"
@@ -765,6 +781,7 @@ export default function ListingsPage() {
                               </button>
 
                               <button
+                                type="button"
                                 onClick={() => setEditingId("")}
                                 className="rounded-lg border px-4 py-2 text-xs font-bold"
                               >
@@ -775,6 +792,7 @@ export default function ListingsPage() {
                         ) : (
                           <div className="flex gap-2 border-t border-[#E5EAE7] pt-3">
                             <button
+                              type="button"
                               onClick={() => startEdit(item)}
                               className="flex-1 rounded-lg border border-emerald-700 py-2 text-xs font-bold text-emerald-700"
                             >
@@ -782,6 +800,7 @@ export default function ListingsPage() {
                             </button>
 
                             <button
+                              type="button"
                               disabled={deleting === item.id}
                               onClick={() => void deleteListing(item.id)}
                               className="flex-1 rounded-lg border border-red-200 py-2 text-xs font-bold text-red-600 disabled:opacity-50"
