@@ -1,9 +1,9 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { ReactNode, FormEvent } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
 type Listing = {
@@ -44,16 +44,8 @@ const CATEGORIES = [
 
 export default function ListingsPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
 
-  const [tab, setTab] = useState<Tab>(
-    searchParams.get("tab") === "create"
-      ? "create"
-      : searchParams.get("tab") === "mine"
-        ? "mine"
-        : "all"
-  );
-
+  const [tab, setTab] = useState<Tab>("all");
   const [listings, setListings] = useState<Listing[]>([]);
   const [userId, setUserId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -61,7 +53,6 @@ export default function ListingsPage() {
   const [deleting, setDeleting] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-
   const [search, setSearch] = useState("");
 
   const [title, setTitle] = useState("");
@@ -79,13 +70,8 @@ export default function ListingsPage() {
   const [editTitle, setEditTitle] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editPrice, setEditPrice] = useState("");
-  const [editStatus, setEditStatus] = useState("");
-
-  const [activeRequest, setActiveRequest] = useState(0);
 
   const loadListings = useCallback(async () => {
-    const request = activeRequest + 1;
-    setActiveRequest(request);
     setLoading(true);
     setError("");
 
@@ -98,7 +84,7 @@ export default function ListingsPage() {
       } = await supabase.auth.getUser();
 
       if (authError || !user) {
-        router.replace("/login");
+        router.replace("/auth/login");
         return;
       }
 
@@ -120,19 +106,15 @@ export default function ListingsPage() {
 
       const { data, error: queryError } = await query;
 
-      if (request !== activeRequest + 1) return;
-
-      if (queryError) {
-        console.error("Listings error:", queryError);
-        setError(queryError.message);
-        setListings([]);
-        return;
-      }
+      if (queryError) throw queryError;
 
       setListings((data ?? []) as Listing[]);
     } catch (err) {
-      console.error(err);
-      setError("Unable to load listings.");
+      console.error("Listings error:", err);
+      setError(
+        err instanceof Error ? err.message : "Unable to load listings."
+      );
+      setListings([]);
     } finally {
       setLoading(false);
     }
@@ -142,12 +124,13 @@ export default function ListingsPage() {
     void loadListings();
   }, [loadListings]);
 
-  // Preview selected images
   useEffect(() => {
     const urls = images.map((file) => URL.createObjectURL(file));
     setPreviews(urls);
 
-    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+    };
   }, [images]);
 
   function switchTab(nextTab: Tab) {
@@ -181,7 +164,7 @@ export default function ListingsPage() {
     setImages(selected);
   }
 
-  async function createListing(event: React.FormEvent<HTMLFormElement>) {
+  async function createListing(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     setSaving(true);
@@ -189,6 +172,7 @@ export default function ListingsPage() {
     setSuccess("");
 
     const supabase = createClient();
+    const uploadedPaths: string[] = [];
 
     try {
       const {
@@ -197,12 +181,17 @@ export default function ListingsPage() {
       } = await supabase.auth.getUser();
 
       if (authError || !user) {
-        router.push("/login");
+        router.push("/auth/login");
         return;
       }
 
       if (!title.trim() || !description.trim() || !category || !city.trim()) {
         setError("Please complete all required fields.");
+        return;
+      }
+
+      if (description.trim().length < 10) {
+        setError("Description must contain at least 10 characters.");
         return;
       }
 
@@ -218,7 +207,9 @@ export default function ListingsPage() {
       const uploadedUrls: string[] = [];
 
       for (const file of images) {
-        const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
+        const extension =
+          file.name.split(".").pop()?.toLowerCase() || "jpg";
+
         const filePath = `${user.id}/${crypto.randomUUID()}.${extension}`;
 
         const { error: uploadError } = await supabase.storage
@@ -230,6 +221,8 @@ export default function ListingsPage() {
           });
 
         if (uploadError) throw uploadError;
+
+        uploadedPaths.push(filePath);
 
         const { data } = supabase.storage
           .from("listing-images")
@@ -254,21 +247,7 @@ export default function ListingsPage() {
           status: "pending",
         });
 
-      if (insertError) {
-        // Remove uploaded files if database insert fails.
-        if (uploadedUrls.length) {
-          const paths = uploadedUrls.map((url) => {
-            const marker = "/listing-images/";
-            return url.split(marker)[1];
-          }).filter(Boolean);
-
-          if (paths.length) {
-            await supabase.storage.from("listing-images").remove(paths);
-          }
-        }
-
-        throw insertError;
-      }
+      if (insertError) throw insertError;
 
       setTitle("");
       setDescription("");
@@ -281,11 +260,20 @@ export default function ListingsPage() {
       setImages([]);
 
       setSuccess("Your listing has been submitted for admin approval.");
-
       setTab("mine");
-      router.replace("/user/listings?tab=mine");
     } catch (err) {
       console.error("Create listing error:", err);
+
+      if (uploadedPaths.length > 0) {
+        const { error: cleanupError } = await supabase.storage
+          .from("listing-images")
+          .remove(uploadedPaths);
+
+        if (cleanupError) {
+          console.error("Image cleanup error:", cleanupError);
+        }
+      }
+
       setError(
         err instanceof Error ? err.message : "Unable to create listing."
       );
@@ -301,6 +289,7 @@ export default function ListingsPage() {
 
     setDeleting(id);
     setError("");
+    setSuccess("");
 
     try {
       const supabase = createClient();
@@ -328,7 +317,6 @@ export default function ListingsPage() {
     setEditTitle(item.title);
     setEditDescription(item.description ?? "");
     setEditPrice(String(item.price ?? ""));
-    setEditStatus(item.status);
     setError("");
   }
 
@@ -338,10 +326,13 @@ export default function ListingsPage() {
       return;
     }
 
+    const item = listings.find((listing) => listing.id === id);
+    if (!item) return;
+
     const numericPrice = Number(editPrice);
 
     if (
-      listings.find((item) => item.id === id)?.listing_type === "sale" &&
+      item.listing_type === "sale" &&
       (!Number.isFinite(numericPrice) || numericPrice <= 0)
     ) {
       setError("Enter a valid price.");
@@ -350,6 +341,7 @@ export default function ListingsPage() {
 
     setSaving(true);
     setError("");
+    setSuccess("");
 
     try {
       const supabase = createClient();
@@ -359,9 +351,7 @@ export default function ListingsPage() {
         .update({
           title: editTitle.trim(),
           description: editDescription.trim(),
-          price: listings.find((item) => item.id === id)?.listing_type === "donation"
-            ? 0
-            : numericPrice,
+          price: item.listing_type === "donation" ? 0 : numericPrice,
           status: "pending",
         })
         .eq("id", id)
@@ -370,16 +360,16 @@ export default function ListingsPage() {
       if (updateError) throw updateError;
 
       setListings((current) =>
-        current.map((item) =>
-          item.id === id
+        current.map((listing) =>
+          listing.id === id
             ? {
-                ...item,
+                ...listing,
                 title: editTitle.trim(),
                 description: editDescription.trim(),
-                price: numericPrice,
+                price: item.listing_type === "donation" ? 0 : numericPrice,
                 status: "pending",
               }
-            : item
+            : listing
         )
       );
 
@@ -394,7 +384,7 @@ export default function ListingsPage() {
   }
 
   const filteredListings = listings.filter((item) => {
-    const term = search.toLowerCase();
+    const term = search.toLowerCase().trim();
 
     return (
       item.title.toLowerCase().includes(term) ||
@@ -406,8 +396,6 @@ export default function ListingsPage() {
   return (
     <main className="min-h-screen bg-[#F5F7F6] px-4 py-8 text-[#17221D] [color-scheme:light] sm:px-6 lg:px-8">
       <div className="mx-auto max-w-7xl space-y-7">
-
-        {/* Header */}
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-sm font-bold text-emerald-700">Marketplace</p>
@@ -425,7 +413,6 @@ export default function ListingsPage() {
           </button>
         </header>
 
-        {/* Messages */}
         {error && (
           <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
             {error}
@@ -438,7 +425,6 @@ export default function ListingsPage() {
           </div>
         )}
 
-        {/* Tabs */}
         <div className="flex flex-wrap gap-2 border-b border-[#E0E8E2]">
           {[
             { id: "all", label: "All Listings" },
@@ -459,7 +445,6 @@ export default function ListingsPage() {
           ))}
         </div>
 
-        {/* CREATE TAB */}
         {tab === "create" && (
           <section className="rounded-2xl border border-[#E5EAE7] bg-white p-5 shadow-sm sm:p-7">
             <div className="mb-7">
@@ -472,6 +457,7 @@ export default function ListingsPage() {
             <form onSubmit={createListing} className="space-y-6">
               <div>
                 <label className="mb-2 block text-sm font-bold">Listing Type *</label>
+
                 <div className="grid grid-cols-2 gap-3">
                   {[
                     { value: "sale", label: "Sell Item", description: "Set a fair price." },
@@ -578,7 +564,7 @@ export default function ListingsPage() {
                   rows={5}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Describe the item's condition, age and any important details..."
+                  placeholder="Describe the item's condition, age and important details..."
                   className="input resize-y"
                 />
               </Field>
@@ -599,7 +585,7 @@ export default function ListingsPage() {
                 {previews.length > 0 && (
                   <div className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-5">
                     {previews.map((url, index) => (
-                      <div key={url} className="relative">
+                      <div key={url}>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={url}
@@ -637,7 +623,6 @@ export default function ListingsPage() {
           </section>
         )}
 
-        {/* ALL / MY LISTINGS */}
         {tab !== "create" && (
           <section className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -691,6 +676,7 @@ export default function ListingsPage() {
                     ? "Create your first listing and give an item a second life."
                     : "Try another search or check back later."}
                 </p>
+
                 {tab === "mine" && (
                   <button
                     onClick={() => switchTab("create")}
@@ -717,7 +703,9 @@ export default function ListingsPage() {
                             className="h-full w-full object-cover"
                           />
                         ) : (
-                          <div className="flex h-full items-center justify-center text-5xl">📦</div>
+                          <div className="flex h-full items-center justify-center text-5xl">
+                            📦
+                          </div>
                         )}
                       </div>
                     </Link>
@@ -738,8 +726,8 @@ export default function ListingsPage() {
                         {[item.area, item.city].filter(Boolean).join(", ")}
                       </p>
 
-                      {tab === "mine" && (
-                        editingId === item.id ? (
+                      {tab === "mine" &&
+                        (editingId === item.id ? (
                           <div className="space-y-3 border-t border-[#E5EAE7] pt-3">
                             <input
                               value={editTitle}
@@ -747,6 +735,7 @@ export default function ListingsPage() {
                               className="input"
                               placeholder="Title"
                             />
+
                             <textarea
                               value={editDescription}
                               onChange={(e) => setEditDescription(e.target.value)}
@@ -754,6 +743,7 @@ export default function ListingsPage() {
                               rows={3}
                               placeholder="Description"
                             />
+
                             {item.listing_type === "sale" && (
                               <input
                                 type="number"
@@ -764,6 +754,7 @@ export default function ListingsPage() {
                                 placeholder="Price"
                               />
                             )}
+
                             <div className="flex gap-2">
                               <button
                                 disabled={saving}
@@ -772,6 +763,7 @@ export default function ListingsPage() {
                               >
                                 {saving ? "Saving..." : "Save"}
                               </button>
+
                               <button
                                 onClick={() => setEditingId("")}
                                 className="rounded-lg border px-4 py-2 text-xs font-bold"
@@ -788,6 +780,7 @@ export default function ListingsPage() {
                             >
                               Edit
                             </button>
+
                             <button
                               disabled={deleting === item.id}
                               onClick={() => void deleteListing(item.id)}
@@ -796,8 +789,7 @@ export default function ListingsPage() {
                               {deleting === item.id ? "Deleting..." : "Delete"}
                             </button>
                           </div>
-                        )
-                      )}
+                        ))}
 
                       {tab === "all" && (
                         <Link
@@ -824,7 +816,7 @@ function Field({
   children,
 }: {
   label: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <div>
@@ -846,7 +838,11 @@ function StatusBadge({ status }: { status: string }) {
   };
 
   return (
-    <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold capitalize ${styles[status] ?? "bg-gray-100 text-gray-600"}`}>
+    <span
+      className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold capitalize ${
+        styles[status] ?? "bg-gray-100 text-gray-600"
+      }`}
+    >
       {status.replaceAll("_", " ")}
     </span>
   );
