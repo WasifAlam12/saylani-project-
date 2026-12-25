@@ -1,9 +1,10 @@
 
+export const instant = false;
+
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
-export const instant = false;
 
 type Listing = {
   id: string;
@@ -48,6 +49,7 @@ const categories = [
 
 function formatDate(date: string) {
   const value = new Date(date);
+
   if (Number.isNaN(value.getTime())) return "Recently";
 
   return value.toLocaleDateString("en-PK", {
@@ -88,27 +90,35 @@ async function DashboardContent() {
     .order("created_at", { ascending: false })
     .limit(30);
 
-  const listings = (data ?? []) as Listing[];
+  const listings: Listing[] = (data ?? []) as Listing[];
 
   let sellers: Seller[] = [];
 
   if (listings.length > 0) {
     const sellerIds = [
-      ...new Set(listings.map((item) => item.seller_id)),
+      ...new Set(
+        listings
+          .map((item) => item.seller_id)
+          .filter((id): id is string => Boolean(id))
+      ),
     ];
 
-    const { data: sellerData, error: sellerError } = await supabase
-      .from("profiles")
-      .select("id,full_name,username,avatar_url,verification_status")
-      .in("id", sellerIds);
+    if (sellerIds.length > 0) {
+      const { data: sellerData, error: sellerError } = await supabase
+        .from("profiles")
+        .select(
+          "id,full_name,username,avatar_url,verification_status"
+        )
+        .in("id", sellerIds);
 
-    if (sellerError) {
-      console.error(
-        "Dashboard seller profiles error:",
-        sellerError.message
-      );
-    } else {
-      sellers = (sellerData ?? []) as Seller[];
+      if (sellerError) {
+        console.error(
+          "Dashboard seller profiles error:",
+          sellerError.message
+        );
+      } else {
+        sellers = (sellerData ?? []) as Seller[];
+      }
     }
   }
 
@@ -117,7 +127,7 @@ async function DashboardContent() {
   );
 
   return (
-    <div className="min-h-screen bg-[#F5F7F6] text-[#17221D]">
+    <div className="min-h-screen bg-[#F5F7F6] pb-16 text-[#17221D] lg:pb-0">
       <div className="mx-auto grid max-w-[1500px] grid-cols-1 gap-6 px-3 sm:px-5 lg:grid-cols-[235px_minmax(0,650px)_290px] lg:gap-8 lg:px-8">
 
         {/* LEFT SIDEBAR */}
@@ -171,9 +181,11 @@ async function DashboardContent() {
               <p className="text-sm font-bold text-[#073B2B]">
                 Give things a second life.
               </p>
+
               <p className="mt-1 text-xs leading-5 text-gray-500">
                 Your unused items can make a difference in someone’s life.
               </p>
+
               <Link
                 href="/user/listings/create?type=donation"
                 className="mt-3 inline-flex text-xs font-bold text-emerald-700 hover:underline"
@@ -296,13 +308,16 @@ async function DashboardContent() {
           ) : listings.length === 0 ? (
             <div className="m-4 rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-16 text-center">
               <div className="text-5xl">📦</div>
+
               <h2 className="mt-4 text-lg font-bold text-gray-900">
                 The community is just getting started
               </h2>
+
               <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-gray-500">
                 No approved listings are available yet. Share the first useful
                 item with your community.
               </p>
+
               <Link
                 href="/user/listings/create"
                 className="mt-5 inline-flex rounded-full bg-[#075C43] px-6 py-3 text-sm font-bold text-white hover:bg-[#064B37]"
@@ -334,6 +349,7 @@ async function DashboardContent() {
                           <img
                             src={seller.avatar_url}
                             alt={sellerName}
+                            loading="lazy"
                             className="h-full w-full object-cover"
                           />
                         ) : (
@@ -484,7 +500,6 @@ async function DashboardContent() {
         <aside className="hidden xl:block">
           <div className="sticky top-0 space-y-5 py-6">
 
-            {/* SEARCH */}
             <form action="/user/explore" className="relative">
               <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg text-gray-400">
                 ⌕
@@ -498,12 +513,12 @@ async function DashboardContent() {
               />
             </form>
 
-            {/* CATEGORIES */}
             <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white">
               <div className="border-b border-gray-100 px-5 py-4">
                 <h2 className="font-bold text-gray-900">
                   Explore Categories
                 </h2>
+
                 <p className="mt-1 text-xs text-gray-500">
                   Find what you need.
                 </p>
@@ -530,16 +545,18 @@ async function DashboardContent() {
               </Link>
             </section>
 
-            {/* KHIDMAT */}
             <section className="rounded-2xl bg-[#073B2B] p-5 text-white">
               <span className="text-2xl">♡</span>
+
               <h2 className="mt-3 text-lg font-bold">
                 Make a difference.
               </h2>
+
               <p className="mt-2 text-xs leading-5 text-emerald-100">
                 Give useful items a new purpose by donating through verified
                 NGOs on ReUse.
               </p>
+
               <Link
                 href="/user/listings/create?type=donation"
                 className="mt-4 inline-flex rounded-full bg-white px-4 py-2.5 text-xs font-bold text-[#075C43] hover:bg-emerald-50"
@@ -548,7 +565,6 @@ async function DashboardContent() {
               </Link>
             </section>
 
-            {/* ACCOUNT LINKS */}
             <section className="rounded-2xl border border-gray-200 bg-white p-5">
               <h2 className="text-sm font-bold text-gray-900">
                 Your ReUse Account
@@ -570,7 +586,7 @@ async function DashboardContent() {
                 </Link>
 
                 <Link
-                  href="/user/my-listings"
+                  href="/user/listings/my-listings"
                   className="block rounded-lg px-3 py-2.5 text-sm text-gray-600 hover:bg-gray-50"
                 >
                   Manage My Listings
@@ -587,7 +603,7 @@ async function DashboardContent() {
         </aside>
       </div>
 
-      {/* MOBILE BOTTOM NAVIGATION */}
+      {/* MOBILE NAVIGATION */}
       <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-gray-200 bg-white/95 px-2 py-2 backdrop-blur lg:hidden">
         {[
           { label: "Home", href: "/user/dashboard", icon: "⌂" },
@@ -608,8 +624,6 @@ async function DashboardContent() {
           </Link>
         ))}
       </nav>
-
-      <div className="h-16 lg:hidden" />
     </div>
   );
 }
