@@ -541,7 +541,7 @@ export default function HomePage() {
           </div>
 
           <div className="mt-14 flex flex-col justify-between gap-4 border-t border-white/10 pt-7 text-xs text-white/35 sm:flex-row">
-            <p>© {new Date().getFullYear()} ReUse by View Corp. All rights reserved.</p>
+            <p>© 2026 ReUse by View Corp. All rights reserved.</p>
             <p>Give every useful item a second life.</p>
           </div>
         </div>
