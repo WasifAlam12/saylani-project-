@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import UserShell from "@/components/user/UserShell";
 
 async function UserLayoutContent({
   children,
@@ -21,7 +20,7 @@ async function UserLayoutContent({
     redirect("/auth/login");
   }
 
-  return <UserShell>{children}</UserShell>;
+  return <>{children}</>;
 }
 
 export default function UserLayout({
