@@ -152,13 +152,13 @@ export default function HomePage() {
 
           <div className="flex items-center gap-3">
             <Link
-              href="/login"
+              href="/auth/login"
               className="hidden rounded-xl px-4 py-3 text-sm font-bold text-[#073B2B] transition hover:bg-[#F1F6F2] sm:block"
             >
               Log in
             </Link>
             <Link
-              href="/register"
+              href="./auth/register"
               className="inline-flex items-center gap-2 rounded-xl bg-[#087F5B] px-4 py-3 text-sm font-bold text-white shadow-lg shadow-[#087F5B]/15 transition hover:bg-[#075C43] sm:px-5"
             >
               Get started <Arrow />
@@ -196,13 +196,13 @@ export default function HomePage() {
 
             <div className="mt-9 flex flex-col gap-3 sm:flex-row">
               <Link
-                href="/register"
+                href="./auth/register"
                 className="inline-flex items-center justify-center gap-3 rounded-xl bg-[#087F5B] px-7 py-4 text-sm font-bold text-white shadow-xl shadow-[#087F5B]/20 transition hover:-translate-y-1 hover:bg-[#075C43]"
               >
                 Join ReUse <Arrow />
               </Link>
               <Link
-                href="/login"
+                href="./auth/login"
                 className="inline-flex items-center justify-center rounded-xl border border-[#DCE5DF] bg-white px-7 py-4 text-sm font-bold text-[#073B2B] transition hover:border-[#087F5B]"
               >
                 Explore your account
@@ -358,7 +358,7 @@ export default function HomePage() {
             {categories.map((category) => (
               <Link
                 key={category.name}
-                href="/login"
+                href="./auth/login"
                 className="group rounded-2xl border border-[#E5EAE7] bg-[#FCFDFC] p-5 text-center transition hover:-translate-y-1 hover:border-[#B8DDC9] hover:bg-[#F4FAF6]"
               >
                 <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E8F5EE] text-3xl transition group-hover:scale-110">
