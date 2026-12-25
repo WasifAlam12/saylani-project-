@@ -1,6 +1,7 @@
 
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
 
 type Listing = {
@@ -55,15 +56,17 @@ function formatDate(date: string) {
 }
 
 function initials(name: string) {
-  return name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("") || "U";
+  return (
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? "")
+      .join("") || "U"
+  );
 }
 
-export default async function DashboardPage() {
+async function DashboardContent() {
   const supabase = await createClient();
 
   const {
@@ -71,7 +74,9 @@ export default async function DashboardPage() {
     error: authError,
   } = await supabase.auth.getUser();
 
-  if (authError || !user) redirect("/login");
+  if (authError || !user) {
+    redirect("/auth/login");
+  }
 
   const { data, error } = await supabase
     .from("listings")
@@ -87,7 +92,9 @@ export default async function DashboardPage() {
   let sellers: Seller[] = [];
 
   if (listings.length > 0) {
-    const sellerIds = [...new Set(listings.map((item) => item.seller_id))];
+    const sellerIds = [
+      ...new Set(listings.map((item) => item.seller_id)),
+    ];
 
     const { data: sellerData, error: sellerError } = await supabase
       .from("profiles")
@@ -95,13 +102,18 @@ export default async function DashboardPage() {
       .in("id", sellerIds);
 
     if (sellerError) {
-      console.error("Dashboard seller profiles error:", sellerError.message);
+      console.error(
+        "Dashboard seller profiles error:",
+        sellerError.message
+      );
     } else {
       sellers = (sellerData ?? []) as Seller[];
     }
   }
 
-  const sellerMap = new Map(sellers.map((seller) => [seller.id, seller]));
+  const sellerMap = new Map(
+    sellers.map((seller) => [seller.id, seller])
+  );
 
   return (
     <div className="min-h-screen bg-[#F5F7F6] text-[#17221D]">
@@ -110,10 +122,14 @@ export default async function DashboardPage() {
         {/* LEFT SIDEBAR */}
         <aside className="hidden lg:block">
           <div className="sticky top-0 flex h-screen flex-col py-6">
-            <Link href="/user/dashboard" className="flex items-center gap-3 px-3">
+            <Link
+              href="/user/dashboard"
+              className="flex items-center gap-3 px-3"
+            >
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#075C43] text-2xl font-black text-white">
                 R
               </div>
+
               <div>
                 <p className="text-2xl font-extrabold tracking-tight text-[#073B2B]">
                   ReUse
@@ -135,7 +151,9 @@ export default async function DashboardPage() {
                       : "font-medium text-gray-600 hover:bg-white hover:text-[#075C43]"
                   }`}
                 >
-                  <span className="w-6 text-center text-xl">{item.icon}</span>
+                  <span className="w-6 text-center text-xl">
+                    {item.icon}
+                  </span>
                   {item.label}
                 </Link>
               ))}
@@ -170,6 +188,7 @@ export default async function DashboardPage() {
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 font-bold text-emerald-800">
                 {initials(user.email ?? "User")}
               </div>
+
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold text-gray-800">
                   My Account
@@ -228,6 +247,7 @@ export default async function DashboardPage() {
                     >
                       ＋ Sell
                     </Link>
+
                     <Link
                       href="/user/listings/create?type=donation"
                       className="rounded-full bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
@@ -257,6 +277,7 @@ export default async function DashboardPage() {
                 Latest approved listings from ReUse members
               </p>
             </div>
+
             <Link
               href="/user/explore"
               className="text-xs font-bold text-emerald-700 hover:underline"
@@ -268,8 +289,8 @@ export default async function DashboardPage() {
           {/* FEED POSTS */}
           {error ? (
             <div className="m-4 rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-700">
-              Feed load nahi ho saki. Database connection aur listings table
-              ke columns check karein.
+              Feed load nahi ho saki. Database connection aur listings
+              table ke columns check karein.
             </div>
           ) : listings.length === 0 ? (
             <div className="m-4 rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-16 text-center">
@@ -293,9 +314,11 @@ export default async function DashboardPage() {
               {listings.map((item) => {
                 const seller = sellerMap.get(item.seller_id);
                 const sellerName = seller?.full_name || "ReUse Member";
+
                 const isDonation =
                   item.listing_type === "donation" ||
                   item.listing_type === "direct_donate";
+
                 const image = item.image_urls?.[0];
 
                 return (
@@ -339,6 +362,7 @@ export default async function DashboardPage() {
                           )}
 
                           <span className="text-xs text-gray-400">·</span>
+
                           <span className="text-xs text-gray-400">
                             {formatDate(item.created_at)}
                           </span>
@@ -427,12 +451,14 @@ export default async function DashboardPage() {
                           >
                             ♡ View & Save
                           </Link>
+
                           <Link
                             href={`/user/listings/${item.id}`}
                             className="hover:text-emerald-700"
                           >
                             ↗ Share Item
                           </Link>
+
                           <Link
                             href={`/user/listings/${item.id}`}
                             className="hover:text-emerald-700"
@@ -462,6 +488,7 @@ export default async function DashboardPage() {
               <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg text-gray-400">
                 ⌕
               </span>
+
               <input
                 type="search"
                 name="q"
@@ -525,6 +552,7 @@ export default async function DashboardPage() {
               <h2 className="text-sm font-bold text-gray-900">
                 Your ReUse Account
               </h2>
+
               <div className="mt-3 space-y-1">
                 <Link
                   href="/user/profile"
@@ -532,12 +560,14 @@ export default async function DashboardPage() {
                 >
                   My Profile
                 </Link>
+
                 <Link
                   href="/user/settings"
                   className="block rounded-lg px-3 py-2.5 text-sm text-gray-600 hover:bg-gray-50"
                 >
                   Account Settings
                 </Link>
+
                 <Link
                   href="/user/my-listings"
                   className="block rounded-lg px-3 py-2.5 text-sm text-gray-600 hover:bg-gray-50"
@@ -580,5 +610,21 @@ export default async function DashboardPage() {
 
       <div className="h-16 lg:hidden" />
     </div>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-[#F5F7F6]">
+          <p className="text-sm font-semibold text-[#075C43]">
+            Loading ReUse Dashboard...
+          </p>
+        </div>
+      }
+    >
+      <DashboardContent />
+    </Suspense>
   );
 }
