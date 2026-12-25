@@ -88,7 +88,7 @@ export default function LoginForm() {
       <p className="mt-5 text-center text-xs text-[#718078]">
         New here?{" "}
         <Link
-          href="./auth/register"
+          href="/auth/register"
           className="font-semibold text-[#087F5B] transition hover:text-[#075C43] hover:underline"
         >
           Create an account
